@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PLECS 波形图间距调整</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142d39;--muted:#516977;--edge:#d6e1e6;--accent:#006e65;--soft:#e5f4f1}
+body{margin:0;color:var(--ink);background:#f3f6f8;font:14px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:1180px;margin:auto;padding:32px 30px}
+header,.row,.bar,.seg{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{flex-wrap:wrap;margin-bottom:22px}h1{font-size:23px;letter-spacing:.3px;margin:0;display:flex;align-items:center;gap:11px}
+header span{color:var(--muted);font-size:13px}.icon{color:var(--accent)}
+.work{display:grid;grid-template-columns:minmax(0,1fr) 307px;gap:18px;align-items:start}
+section,aside{background:white;border:1px solid var(--edge);border-radius:14px;overflow:hidden}
+.bar{padding:13px 18px;border-bottom:1px solid var(--edge);min-height:62px}
+#name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+.seg{padding:3px;gap:0;background:#edf2f4;border-radius:8px;flex-shrink:0}
+button,input,select{font:inherit;color:inherit}
+button,select,input[type=checkbox],input[type=range]{cursor:pointer;accent-color:var(--accent)}
+button{border:none;background:var(--accent);color:white;font-weight:600;border-radius:8px;padding:9px 18px}
+button:hover{filter:brightness(.93)}button:disabled{opacity:.48;cursor:default;filter:none}
+.seg button{background:none;color:var(--muted);padding:3px 11px;font-size:13px;font-weight:400;border-radius:6px}
+.seg button.active{background:#fff;color:var(--accent);box-shadow:0 1px 4px #122c3914;font-weight:600}
+#board{min-height:428px;background:#eaf0f3;padding:22px;display:flex;align-items:center;justify-content:center}
+#board.drag{box-shadow:inset 0 0 0 3px var(--accent);background:var(--soft)}
+#empty{background:#f8fbfc;border:1.5px dashed #a8bec7;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border-radius:10px;width:100%;min-height:384px;padding:24px}
+#empty strong{font-size:17px;margin:17px 0 4px}p{margin:0;color:var(--muted);font-size:13px}
+#empty button{margin-top:21px}
+canvas{display:block;max-height:74vh;max-width:100%;height:auto;width:auto;background:#fff;box-shadow:0 2px 9px #233a4915}
+.bottom{padding:12px 18px;min-height:49px;color:var(--muted);font-size:13px;display:flex;align-items:center;gap:16px;justify-content:space-between;flex-wrap:wrap}
+.quiet{background:none;color:var(--accent);padding:0}
+aside{padding:19px 20px}h2{margin:0 0 14px;font-size:16px;font-weight:600}
+aside .row{margin:0 0 11px;gap:6px}
+select,input[type=number]{background:white;border:1px solid #bdcdd5;border-radius:7px;padding:6px;min-width:0}
+input[type=number]{text-align:center;width:84px;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;margin:3px 0 10px}
+#settingsTitle h2{margin:0}
+#settingsTitle select{font-size:13px;padding:4px 7px}
+#settingsTitle label{margin-left:auto;font-size:13px;color:var(--muted)}
+.row.setting{display:grid;grid-template-columns:4.3em minmax(0,1fr) 65px;gap:10px;margin:12px 0}
+.setting input[type=range],.setting input[type=number]{margin:0;width:100%;min-width:0}
+.setting input:disabled{opacity:.55;cursor:default}
+#dpiLabel,#distance{color:var(--muted);font-size:13px}
+hr{border:none;border-top:1px solid var(--edge);margin:19px 0}
+#regions label{display:flex;align-items:center;gap:7px;padding:6px 0;cursor:pointer}
+#regions input{margin:0;width:15px;height:15px}#regions span{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--accent);font-size:13px}
+#topZone.none{color:var(--muted);cursor:default}
+#regions h2{margin-bottom:6px}
+#autoLabel{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;margin-bottom:7px}
+#auto{width:16px;height:16px;margin:0;flex:none}
+#save,#download{width:100%;margin-top:13px}
+#download.quiet{font-size:13px;margin-top:10px;padding:3px}
+#msg,#status,#hint{overflow-wrap:anywhere;font-size:13px}
+#msg{color:#99370e;margin-top:9px}
+#status{color:var(--accent);background:var(--soft);border-radius:7px;padding:8px 10px;margin:9px 0 0}
+#status:empty,#msg:empty{display:none}
+[hidden]{display:none!important}
+@media(max-width:800px){main{padding:17px 13px}.work{grid-template-columns:1fr}#board{min-height:240px;padding:10px}#empty{min-height:223px}h1{font-size:19px}.bar{padding:10px 12px}}
+</style>
+<main>
+<header><h1><svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+<rect width="36" height="36" rx="9" fill="#006e65"/><path stroke="white" stroke-width="1.8" stroke-linejoin="round" d="M6 12h5V7h7v5h7V7h5M6 25q6-10 12 0t12 0"/><path d="M6 17h24" stroke="#92ded3" stroke-dasharray="2 2"/></svg>PLECS 波形图间距调整</h1><span>离线处理 · 文件保留在本机</span></header>
+<div class="work">
+<section>
+<div class="bar"><div id="name">图片预览</div><div class="seg"><button id="before" disabled>原图</button><button id="after" class="active" disabled>调整后</button></div></div>
+<div id="board">
+<div id="empty">
+<svg class="icon" width="74" height="60" viewBox="0 0 74 60" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+<rect x="2" y="2" width="55" height="23" rx="2"/><rect x="2" y="35" width="55" height="23" rx="2"/>
+<path d="M7 18h8V8h9v10h10V8h10v10h8M7 47q6-12 12 0t12 0 12 0q5 9 9 3M67 10v14m-5-5 5 5 5-5M67 50V36m-5 5 5-5 5 5"/></svg>
+<strong>将 PLECS 导出的 PNG 拖到这里</strong>
+<p>自动识别顶部留白和子图间距，保留波形与标注</p>
+<button id="choose">选择 PNG 图片</button>
+</div>
+<canvas id="view" hidden></canvas>
+</div>
+<div class="bottom"><span id="summary">支持白底或透明底的 PLECS 波形图</span><button id="replace" class="quiet" hidden>更换图片</button></div>
+</section>
+<aside>
+<div class="row" id="settingsTitle"><h2>间距设置</h2><label for="unit">单位</label><select id="unit"><option value="mm">mm</option><option value="px">px</option></select></div>
+<div class="row setting"><label for="topSize">顶部留白</label><input type="range" id="topSlider" min="0" max="10" step=".1" value="1" aria-label="调整顶部留白"><input id="topSize" type="number" value="1" min="0" step=".1"></div>
+<div class="row setting"><label for="size">子图间距</label><input type="range" id="slider" min="0" max="10" step=".1" value="2" aria-label="调整子图间距"><input id="size" type="number" value="2" min="0" step=".1"></div>
+<div class="row" id="dpiLabel"><label for="dpi">纵向分辨率</label><div><input id="dpi" type="number" min="1" max="9600" value="300" step="1" disabled> dpi</div></div>
+<p id="distance">打开图片后自动读取分辨率。</p>
+<hr>
+<div id="regions">
+<h2>压缩范围</h2>
+<label id="topZone" hidden><input id="trimTop" type="checkbox" checked>顶部留白<span id="topRead"></span></label>
+<div id="zones"><p>可独立勾选顶部留白和各处子图间隔。只移除空白行，不增加留白。</p></div>
+</div>
+<hr>
+<label id="autoLabel" for="auto"><input id="auto" type="checkbox" checked>自动保存到原图文件夹</label>
+<p id="hint">首次保存时请选择原图所在文件夹。授权后，停止调整 1 秒即保存副本，保留原图。</p>
+<button id="save" disabled>选择原图文件夹并保存</button>
+<div role="status" id="status"></div>
+<button id="download" class="quiet" disabled>下载 PNG 副本</button>
+<div role="alert" id="msg"></div>
+</aside></div>
+<input type="file" id="file" accept="image/png,.png" hidden>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let current=null,original=false,serial=0,saveTimer=0,writing=null;
+const canPickDir=typeof window.showDirectoryPicker==='function';
+const prefKey='PLECS-spacing-auto:'+location.pathname;
+let lastFolder=null;
+if(!canPickDir){
+  $('autoLabel').hidden=$('save').hidden=true;
+  $('auto').checked=false;
+  $('hint').textContent='当前窗口无法直接写入原图文件夹。请用 Edge 或 Chrome 打开此 HTML 文件，或在这里下载副本。';
+  $('download').className='';
+}else{
+  try{$('auto').checked=localStorage.getItem(prefKey)!=='off';}catch(_){}
+}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const ppm=()=>clamp(Number($('dpi').value)||300,1,9600)/25.4;
+const pixels=(id='size')=>Math.round(Math.max(0,Number($(id).value)) * ($('unit').value==='mm'?ppm():1));
+
+// Read PNG header and physical resolution. The saved file reuses the original pHYs bytes.
+function inspect(bytes){
+  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
+  if(v.getUint32(0)!==0x89504e47||v.getUint32(4)!==0x0d0a1a0a) throw Error('请选择 PNG 文件。');
+  const meta={width:v.getUint32(16),height:v.getUint32(20),bpp:({0:1,2:3,3:1,4:2,6:4})[bytes[25]],parts:[],dpi:0};
+  if(!meta.bpp||bytes[24]!==8||bytes[28]!==0) throw Error('请使用 PLECS 默认的 8 位、非交错 PNG。');
+  if(meta.width*meta.height>4e7)throw Error('图片过大，请使用小于 4000 万像素的 PNG。');
+  for(let pos=8;pos+12<=bytes.length;){
+    const n=v.getUint32(pos),tag=String.fromCharCode(...bytes.subarray(pos+4,pos+8));
+    if(pos+12+n>bytes.length)throw Error('PNG 文件不完整。');
+    if(tag==='acTL')throw Error('请选择静态 PNG。');
+    if(tag==='pHYs'&&n===9&&bytes[pos+16]===1)meta.dpi=v.getUint32(pos+12)*.0254;
+    meta.parts.push({tag,raw:bytes.subarray(pos,pos+12+n),data:bytes.subarray(pos+8,pos+8+n)});
+    pos+=n+12;
+    if(tag==='IEND') break;
+  }
+  return meta;
+}
+function findSpaces(rgba,w,h){
+  // Only rows before the very first visible pixel are part of the top margin.
+  // A fully blank image has no such boundary and must not be cropped to zero.
+  let top=0,spaces=[],bands=[],start=-1,frameCount=0,first=-1,last=-1,wasLine=false;
+  for(let y=0;y<=h;y++){
+    let ink=false,dark=0;
+    if(y<h)for(let k=y*w*4,end=k+w*4;k<end;k+=4){
+      if(!rgba[k+3])continue;
+      if(rgba[k]<255||rgba[k+1]<255||rgba[k+2]<255)ink=true;
+      if(rgba[k+3]>128&&rgba[k]<145&&rgba[k+1]<145&&rgba[k+2]<145)dark++;
+    }
+    const line=dark>w*.42;
+    if(line){
+      if(!wasLine)frameCount++;
+      if(first<0)first=y;
+      last=y;
+    }
+    wasLine=line;
+    if(!ink){
+      if(start<0)start=y;
+      if(frameCount>=2&&last-first>=8)bands.push({first,last});
+      frameCount=0; first=-1; last=-1;
+    }else if(start>=0){
+      if(start===0)top=y;
+      else spaces.push({start,end:y,len:y-start});
+      start=-1;
+    }
+  }
+  const gaps=[];
+  for(let i=1;i<bands.length;i++){
+    const a=bands[i-1].last+1,b=bands[i].first;
+    let best=spaces.filter(r=>r.start>=a&&r.end<=b).sort((u,v)=>v.len-u.len)[0];
+    if(best)gaps.push({...best,gap:b-a,active:true});
+  }
+  if(!gaps.length) return {top,gaps:spaces.filter(r=>r.len>=Math.max(8,h*.017)).map(r=>({...r,gap:r.len,active:false}))};
+  return {top,gaps};
+}
+function plan(gaps,target){
+  return gaps.map(g=>{
+    const padding=g.gap-g.len>5?4:0;
+    const remove=g.active?Math.max(0,Math.min(g.len-padding,g.gap-target)):0;
+    return {at:g.start+Math.floor((g.len-remove)/2),remove,after:g.gap-remove};
+  });
+}
+function render(){
+  if(!current)return;
+  const {img,gaps,top,meta}=current,w=meta.width,h=meta.height;
+  $('topZone').hidden=false;
+  $('topZone').classList.toggle('none',!top);
+  $('trimTop').disabled=!top;
+  $('topSlider').disabled=$('topSize').disabled=!top||!$('trimTop').checked;
+  const {cuts}=settings(current);
+  const resultH=h-cuts.reduce((n,c)=>n+c.remove,0);
+  const canvas=$('view');canvas.width=w;canvas.height=original?h:resultH;
+  const ctx=canvas.getContext('2d');
+  let y=0,out=0;
+  for(const c of (original?[]:cuts)){
+    if(!c.remove)continue;
+    if(c.at>y)ctx.drawImage(img,0,y,w,c.at-y,0,out,w,c.at-y);
+    out+=c.at-y;y=c.at+c.remove;
+  }
+  if(y<h)ctx.drawImage(img,0,y,w,h-y,0,out,w,h-y);
+  $('summary').textContent=w+' × '+h+'  →  '+w+' × '+resultH+' px　共移除 '+(h-resultH)+' 行';
+  $('distance').textContent=!meta.dpi?'原图无分辨率信息，请确认上方数值。':top?'顶部留白设为 0，可裁到首行可见内容。':'图片顶部已有内容，将保留首行。';
+  current.changed=resultH!==h;
+  updateSaveUI();
+  $('before').classList.toggle('active',original);
+  $('after').classList.toggle('active',!original);
+  let fmt=v=>$('unit').value==='mm'?(v/ppm()).toFixed(1):String(v);
+  $('topRead').textContent=top?fmt(top)+' → '+fmt(cuts[0].after)+' '+$('unit').value:'无顶部空白';
+  gaps.forEach((g,i)=>$('read'+i).textContent=fmt(g.gap)+' → '+fmt(cuts[i+1].after)+' '+$('unit').value);
+}
+async function loadImage(file,handle=null){
+  if(!file)return;
+  const ticket=++serial;
+  // Finish a pending automatic save before replacing the active picture.
+  if(writing)await writing;
+  if(ticket!==serial)return;
+  if(saveTimer&&current&&current.folder&&$('auto').checked)await beginSave(true);
+  if(ticket!==serial)return;
+  clearTimeout(saveTimer);
+  saveTimer=0;
+  $('msg').textContent=$('status').textContent='';
+  try{
+    const bytes=new Uint8Array(await file.arrayBuffer()),meta=inspect(bytes),img=await createImageBitmap(file);
+    if(ticket!==serial){img.close();return;}
+    const cv=document.createElement('canvas');cv.width=meta.width;cv.height=meta.height;
+    const ctx=cv.getContext('2d');ctx.drawImage(img,0,0);
+    const {top,gaps}=findSpaces(ctx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);
+    cv.width=cv.height=0;
+    if(current)current.img.close();
+    current={img,gaps,top,meta,file,handle,folder:null,output:null,savedKey:null,busy:false};original=false;
+    const data=current;
+    $('empty').hidden=true;
+    $('view').hidden=$('replace').hidden=$('before').disabled=$('after').disabled=false;
+    $('name').textContent=file.name;$('name').title=file.name;
+    $('dpi').disabled=!!meta.dpi;$('dpi').value=meta.dpi?Number(meta.dpi.toFixed(2)):300;
+    setSliderLimits();
+    const box=$('zones');box.replaceChildren();
+    if(!gaps.length)box.textContent='未找到可压缩的内部空白行。';
+    else if(!gaps[0].active)box.textContent='未识别到完整图框，请按预览勾选空白区域。';
+    gaps.forEach((gap,k)=>{
+      const row=document.createElement('label'),check=document.createElement('input'),read=document.createElement('span');
+      check.type='checkbox';check.checked=gap.active;read.id='read'+k;
+      check.onchange=()=>{gap.active=check.checked;edit();};
+      row.append(check,'间隔 '+(k+1),read);box.append(row);
+    });
+    render();
+    if(canPickDir&&handle){
+      await folderReady;
+      const dir=lastFolder;
+      try{
+        if(dir&&await dir.queryPermission({mode:'readwrite'})==='granted'&&await containsSource(dir,data)){
+          if(current!==data||data.busy||data.folder||ticket!==serial)return;
+          data.folder=dir;updateSaveUI();queueSave();
+        }
+      }catch(_){/* A revoked or moved directory must be selected again. */}
+    }
+  }catch(e){if(ticket===serial)$('msg').textContent=e.message;}
+}
+// PNG scanline filters depend on the preceding row. Decode those filters first,
+// then write only retained, unmodified source rows. Preserve palette and metadata.
+function chunk(type,data){
+  const b=new Uint8Array(data.length+12),u=new DataView(b.buffer);
+  u.setUint32(0,data.length);b.set(new TextEncoder().encode(type),4);b.set(data,8);
+  let c=0xffffffff;
+  for(let i=4;i<b.length-4;i++){c^=b[i];for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);}
+  u.setUint32(b.length-4,(c^0xffffffff)>>>0);return b;
+}
+async function pngFile(meta,cuts,dpi){
+  const {width:w,height:h,bpp,parts}=meta,stride=w*bpp+1;
+  const compressed=new Blob(parts.filter(p=>p.tag==='IDAT').map(p=>p.data));
+  const rows=new Uint8Array(await new Response(compressed.stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  if(rows.length!==stride*h)throw Error('图片数据长度不正确。');
+  for(let y=0;y<h;y++){
+    const s=y*stride,f=rows[s];rows[s]=0;
+    if(!f)continue;
+    if(f>4)throw Error('不支持的 PNG 行过滤器。');
+    for(let k=s+1;k<s+stride;k++){
+      const l=k>s+bpp?rows[k-bpp]:0,u=y?rows[k-stride]:0,d=y&&k>s+bpp?rows[k-stride-bpp]:0;
+      if(f===1)rows[k]+=l;
+      else if(f===2)rows[k]+=u;
+      else if(f===3)rows[k]+=(l+u)>>>1;
+      else{
+        const p=l+u-d,a=Math.abs(p-l),b=Math.abs(p-u),c=Math.abs(p-d);
+        rows[k]+=a<=b&&a<=c?l:b<=c?u:d;
+      }
+    }
+  }
+  const segments=[];let from=0,newH=h;
+  for(const {at,remove} of cuts)if(remove){segments.push(rows.subarray(from*stride,at*stride));from=at+remove;newH-=remove;}
+  segments.push(rows.subarray(from*stride));
+  const packed=new Uint8Array(await new Response(new Blob(segments).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  const out=[Uint8Array.of(137,80,78,71,13,10,26,10)];let done=false;
+  for(const p of parts){
+    if(p.tag==='IHDR'){
+      const header=p.data.slice();new DataView(header.buffer).setUint32(4,newH);out.push(chunk('IHDR',header));
+      if(!meta.dpi){const b=new Uint8Array(9),v=new DataView(b.buffer);v.setUint32(0,Math.round(dpi/.0254));v.setUint32(4,Math.round(dpi/.0254));b[8]=1;out.push(chunk('pHYs',b));}
+    }else if(p.tag==='IDAT'){
+      if(!done){out.push(chunk('IDAT',packed));done=true;}
+    }else if(p.tag!=='pHYs'||meta.dpi)out.push(p.raw);
+  }
+  return new Blob(out,{type:'image/png'});
+}
+// A directory handle may be remembered. A write is always preceded by checking
+// the actual source entry. Choosing a same-named file elsewhere cannot redirect it.
+async function storedFolder(value){
+  if(!canPickDir||!window.indexedDB)return null;
+  return new Promise((resolve,reject)=>{
+    const r=indexedDB.open('plecs-spacing-folders',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('locations');
+    r.onerror=()=>reject(r.error);
+    r.onblocked=()=>resolve(null);
+    r.onsuccess=()=>{
+      const db=r.result;
+      try{
+        const tx=db.transaction('locations',value?'readwrite':'readonly');
+        const table=tx.objectStore('locations');
+        const req=value?table.put(value,prefKey):table.get(prefKey);
+        tx.oncomplete=()=>{db.close();resolve(req.result);};
+        tx.onabort=()=>{db.close();reject(tx.error);};
+      }catch(e){db.close();reject(e);}
+    };
+  });
+}
+const folderReady=storedFolder().then(d=>{if(!lastFolder&&d)lastFolder=d;}).catch(()=>{});
+async function equalFiles(a,b){
+  if(a.size!==b.size)return false;
+  const [u,v]=await Promise.all([a.arrayBuffer(),b.arrayBuffer()]);
+  const x=new Uint8Array(u),y=new Uint8Array(v);
+  for(let i=0;i<x.length;i++)if(x[i]!==y[i])return false;
+  return true;
+}
+async function containsSource(dir,data){
+  let source;
+  try{source=await dir.getFileHandle(data.file.name);}
+  catch(e){if(e.name==='NotFoundError'||e.name==='TypeMismatchError')return false;throw e;}
+  if(data.handle&&!(await source.isSameEntry(data.handle)))return false;
+  const originalFile=await source.getFile();
+  if(originalFile.lastModified!==data.file.lastModified||originalFile.size!==data.file.size)return false;
+  // Without a handle the user must explicitly select the folder for this image.
+  return data.handle?true:await equalFiles(originalFile,data.file);
+}
+function exportName(data,n=1){
+  return data.file.name.replace(/\.png$/i,'')+'-紧凑'+(n===1?'':'-'+n)+'.png';
+}
+async function destination(dir,data){
+  // Reuse only the copy created during this editing session, and only while it
+  // still contains the data we wrote. Protect other programs' edits as well.
+  const previous=data.output;
+  if(previous){
+    try{
+      const existing=await dir.getFileHandle(previous.handle.name);
+      if(await existing.isSameEntry(previous.handle)&&await equalFiles(await existing.getFile(),previous.blob))return existing;
+    }catch(e){if(!['NotFoundError','TypeMismatchError'].includes(e.name))throw e;}
+  }
+  for(let n=1;n<=10000;n++){
+    const name=exportName(data,n);
+    try{await dir.getFileHandle(name);continue;}
+    catch(e){if(e.name==='TypeMismatchError')continue;if(e.name!=='NotFoundError')throw e;}
+    const file=await dir.getFileHandle(name,{create:true});
+    if((await file.getFile()).size===0)return file;
+  }
+  throw Error('该文件夹中有过多同名副本，请先更改原图名称。');
+}
+function settings(data){
+  const keep=$('trimTop').checked?Math.min(data.top,pixels('topSize')):data.top;
+  const cuts=[{at:0,remove:data.top-keep,after:keep},...plan(data.gaps,pixels())],dpi=ppm()*25.4;
+  return {cuts,dpi,key:JSON.stringify([cuts,dpi])};
+}
+function validSettings(){
+  const valid=id=>Number.isFinite($(id).valueAsNumber)&&$(id).valueAsNumber>=0;
+  return ($('topSize').disabled||valid('topSize'))&&(!current.gaps.some(g=>g.active)||valid('size'))&&
+    ($('dpi').disabled||($('dpi').valueAsNumber>=1&&$('dpi').valueAsNumber<=9600));
+}
+function updateSaveUI(){
+  const d=current;
+  $('download').disabled=!d||!d.changed||d.busy||!validSettings();
+  $('save').disabled=$('download').disabled;
+  if(!canPickDir)return;
+  $('save').textContent=d&&d.busy?'正在保存…':d&&d.folder?'立即保存到原图文件夹':'选择原图文件夹并保存';
+  const mode=$('auto').checked;
+  $('hint').textContent=d&&d.folder?
+    '原图文件夹「'+d.folder.name+'」。'+(mode?'停止调整 1 秒后自动保存。':'点击按钮保存。')+'只更新本次副本。':
+    '首次保存时请选择原图所在文件夹。'+(mode?'授权后，停止调整 1 秒即保存副本，保留原图。':'保留原图，同名副本自动编号。');
+}
+function queueSave(){
+  clearTimeout(saveTimer);saveTimer=0;
+  const data=current;
+  if(!data||!canPickDir)return;
+  if(!validSettings()){$('status').textContent='请完整填写间距和分辨率。';return;}
+  if(!data.changed){
+    $('status').textContent=data.output?'当前无需压缩，上次保存的副本保持不变。':'';
+    return;
+  }
+  if(data.savedKey===settings(data).key&&data.output){
+    $('status').textContent='已保存 · '+data.output.handle.name;
+    return;
+  }
+  if(!data.folder||data.busy)return;
+  if(!$('auto').checked){$('status').textContent='更改尚未保存';return;}
+  $('status').textContent='等待自动保存…';
+  saveTimer=setTimeout(()=>{if(current===data&&$('auto').checked)beginSave(true);},1000);
+}
+function edit(){
+  if(!current)return;
+  $('msg').textContent='';
+  original=false;render();queueSave();
+}
+function beginSave(auto){
+  if(!writing)writing=saveToFolder(auto).finally(()=>{writing=null;});
+  return writing;
+}
+async function saveToFolder(auto){
+  const data=current;
+  clearTimeout(saveTimer);saveTimer=0;
+  if(!data||!data.changed||data.busy||!canPickDir||!validSettings())return;
+  const requested=settings(data);
+  data.busy=true;updateSaveUI();
+  $('msg').textContent='';$('status').textContent='';
+  let success=false;
+  try{
+    let dir=data.folder;
+    if(!dir){
+      if(auto)return;
+      const opts={mode:'readwrite'};
+      if(data.handle)opts.startIn=data.handle;
+      dir=await window.showDirectoryPicker(opts);
+    }
+    if(current!==data)return;
+    if(!await containsSource(dir,data)){
+      data.folder=null;
+      throw Error('该文件夹内没有这张原图，或原图已更改。请重新选择原图所在文件夹。');
+    }
+    if(current!==data)return;
+    if(!data.folder){
+      data.folder=dir;lastFolder=dir;
+      storedFolder(dir).catch(()=>{});
+    }
+    const blob=await pngFile(data.meta,requested.cuts,requested.dpi);
+    const write=async()=>{
+      if(current!==data||settings(data).key!==requested.key||(auto&&!$('auto').checked))return;
+      const target=await destination(dir,data);
+      const writer=await target.createWritable({mode:'exclusive'});
+      try{await writer.write(blob);await writer.close();}
+      catch(e){try{await writer.abort();}catch(_){}throw e;}
+      data.output={handle:target,blob};data.savedKey=requested.key;
+      if(current===data)$('status').textContent=(auto?'已自动保存':'已保存')+' · '+target.name;
+    };
+    if(navigator.locks)await navigator.locks.request('plecs-spacing-export',write);
+    else await write();
+    success=true;
+  }catch(e){
+    if(current!==data)return;
+    if(['NotAllowedError','NotFoundError','SecurityError'].includes(e.name))data.folder=null;
+    if(e.name==='AbortError')$('msg').textContent='未保存。可以重新选择文件夹。';
+    else if(e.name==='NotAllowedError'||e.name==='SecurityError')$('msg').textContent='未获得文件夹写入权限。可用 Edge 或 Chrome 打开此工具并授权，或下载 PNG 副本。';
+    else $('msg').textContent='保存失败。'+e.message;
+  }finally{
+    data.busy=false;
+    if(current===data){
+      updateSaveUI();
+      if(success&&requested.key!==settings(data).key)queueSave();
+    }
+  }
+}
+$('save').onclick=()=>beginSave(false);
+$('auto').onchange=()=>{
+  try{localStorage.setItem(prefKey,$('auto').checked?'on':'off');}catch(_){}
+  updateSaveUI();queueSave();
+};
+$('download').onclick=async()=>{
+  if(!current)return;
+  const data=current;clearTimeout(saveTimer);saveTimer=0;$('msg').textContent='';
+  try{
+    const {cuts,dpi}=settings(data),blob=await pngFile(data.meta,cuts,dpi);
+    const link=document.createElement('a');link.href=URL.createObjectURL(blob);
+    link.download=exportName(data);link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    if(current===data)$('status').textContent='已请求浏览器下载 PNG 副本。';
+  }catch(e){$('msg').textContent='下载失败。'+e.message;}
+};
+$('before').onclick=()=>{original=true;render();};
+$('after').onclick=()=>{original=false;render();};
+$('choose').onclick=$('replace').onclick=async()=>{
+  if(canPickDir&&typeof window.showOpenFilePicker==='function'){
+    try{
+      const [handle]=await window.showOpenFilePicker({types:[{description:'PLECS PNG',accept:{'image/png':['.png']}}]});
+      return await loadImage(await handle.getFile(),handle);
+    }catch(e){if(e.name==='AbortError')return;}
+  }
+  $('file').click();
+};
+$('file').onchange=()=>{loadImage($('file').files[0]);$('file').value='';};
+const fields=[['size','slider'],['topSize','topSlider']];
+for(const [id,slider] of fields){
+  $(id).oninput=()=>{$(slider).value=$(id).value;edit();};
+  $(slider).oninput=()=>{$(id).value=$(slider).value;edit();};
+}
+$('trimTop').onchange=edit;
+function setSliderLimits(){
+  const mm=$('unit').value==='mm';
+  for(const [id,slider] of fields){
+    $(slider).step=mm?0.1:1;
+    $(id).step=mm?'any':1;
+    $(slider).max=mm?10:Math.max(100,Math.round(ppm()*10));
+    $(slider).value=$(id).value;
+  }
+}
+$('dpi').oninput=()=>{setSliderLimits();edit();};
+$('unit').onchange=()=>{
+  const mm=$('unit').value==='mm';
+  for(const [id] of fields){
+    const n=$(id).valueAsNumber;
+    if(!Number.isFinite(n))continue;
+    const rounded=Number((n/ppm()).toFixed(1));
+    $(id).value=mm?(Math.round(rounded*ppm())===n?rounded:Number((n/ppm()).toFixed(3))):Math.round(n*ppm());
+  }
+  setSliderLimits();edit();
+};
+updateSaveUI();
+window.ondragover=e=>{e.preventDefault();$('board').classList.add('drag');};
+window.ondragleave=e=>{if(!e.relatedTarget)$('board').classList.remove('drag');};
+window.ondrop=async e=>{
+  e.preventDefault();$('board').classList.remove('drag');
+  const item=e.dataTransfer.items[0],file=e.dataTransfer.files[0];
+  if(canPickDir&&item&&item.getAsFileSystemHandle){
+    try{
+      const handle=await item.getAsFileSystemHandle();
+      if(handle&&handle.kind==='file')return await loadImage(await handle.getFile(),handle);
+    }catch(_){}
+  }
+  await loadImage(file);
+};
+</script>
+</html>
