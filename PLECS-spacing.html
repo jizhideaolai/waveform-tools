@@ -15,6 +15,14 @@ header span{color:var(--muted);font-size:13px}.icon{color:var(--accent)}
 section,aside{background:white;border:1px solid var(--edge);border-radius:14px;overflow:hidden}
 .bar{padding:13px 18px;border-bottom:1px solid var(--edge);min-height:62px}
 #name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+#switcher,#neighbors,#openActions{display:flex;align-items:center;gap:8px}
+#switcher{padding:11px 16px;background:#f8fbfb;border-bottom:1px solid var(--edge);flex-wrap:wrap;justify-content:space-between}
+#switcher button{white-space:nowrap;padding:7px 12px;font-size:13px;line-height:1.5;border:1px solid transparent}
+#neighbors button:disabled{opacity:1;background:#edf2f4;color:#536a78;border-color:#d3dfe3}
+#openActions button{background:white;border-color:#a5ccc6;color:var(--accent)}
+#pageIndex{min-width:44px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
+#navHint{order:3;flex-basis:100%;font-size:12px;overflow-wrap:anywhere}
+#otherFolder{margin:9px auto 0;display:block}
 .seg{padding:3px;gap:0;background:#edf2f4;border-radius:8px;flex-shrink:0}
 button,input,select{font:inherit;color:inherit}
 button,select,input[type=checkbox],input[type=range]{cursor:pointer;accent-color:var(--accent)}
@@ -57,6 +65,7 @@ hr{border:none;border-top:1px solid var(--edge);margin:19px 0}
 #status:empty,#msg:empty{display:none}
 [hidden]{display:none!important}
 @media(max-width:800px){main{padding:17px 13px}.work{grid-template-columns:1fr}#board{min-height:240px;padding:10px}#empty{min-height:223px}h1{font-size:19px}.bar{padding:10px 12px}}
+@media(max-width:525px){#neighbors,#openActions{width:100%;justify-content:space-between}#openActions button{flex:1}#switcher{padding:9px 12px}}
 </style>
 <main>
 <header><h1><svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -64,6 +73,15 @@ hr{border:none;border-top:1px solid var(--edge);margin:19px 0}
 <div class="work">
 <section>
 <div class="bar"><div id="name">图片预览</div><div class="seg"><button id="before" disabled>原图</button><button id="after" class="active" disabled>调整后</button></div></div>
+<nav id="switcher" aria-label="切换波形图片">
+<div id="neighbors">
+<button id="prev" aria-label="上一张" disabled>‹　上一张</button>
+<span id="pageIndex" aria-live="polite">0 / 0</span>
+<button id="next" aria-label="下一张" disabled>下一张　›</button>
+</div>
+<div id="openActions"><button id="openFolder">打开文件夹</button><button id="replace">选择图片</button></div>
+<p id="navHint">打开文件夹或多选 PNG，即可连续切换图片。</p>
+</nav>
 <div id="board">
 <div id="empty">
 <svg class="icon" width="74" height="60" viewBox="0 0 74 60" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
@@ -71,11 +89,11 @@ hr{border:none;border-top:1px solid var(--edge);margin:19px 0}
 <path d="M7 18h8V8h9v10h10V8h10v10h8M7 47q6-12 12 0t12 0 12 0q5 9 9 3M67 10v14m-5-5 5 5 5-5M67 50V36m-5 5 5-5 5 5"/></svg>
 <strong>将 PLECS 导出的 PNG 拖到这里</strong>
 <p>自动识别顶部留白和子图间距，保留波形与标注</p>
-<button id="choose">选择 PNG 图片</button>
+<button id="choose">选择 PNG 图片（可多选）</button>
 </div>
 <canvas id="view" hidden></canvas>
 </div>
-<div class="bottom"><span id="summary">支持白底或透明底的 PLECS 波形图</span><button id="replace" class="quiet" hidden>更换图片</button></div>
+<div class="bottom"><span id="summary">支持白底或透明底的 PLECS 波形图</span></div>
 </section>
 <aside>
 <div class="row" id="settingsTitle"><h2>间距设置</h2><label for="unit">单位</label><select id="unit"><option value="mm">mm</option><option value="px">px</option></select></div>
@@ -93,11 +111,13 @@ hr{border:none;border-top:1px solid var(--edge);margin:19px 0}
 <label id="autoLabel" for="auto"><input id="auto" type="checkbox" checked>自动保存到原图文件夹</label>
 <p id="hint">首次保存时请选择原图所在文件夹。授权后，停止调整 1 秒即保存副本，保留原图。</p>
 <button id="save" disabled>选择原图文件夹并保存</button>
+<button id="otherFolder" class="quiet" hidden>重新选择文件夹</button>
 <div role="status" id="status"></div>
 <button id="download" class="quiet" disabled>下载 PNG 副本</button>
 <div role="alert" id="msg"></div>
 </aside></div>
-<input type="file" id="file" accept="image/png,.png" hidden>
+<input type="file" id="file" accept="image/png,.png" multiple hidden>
+<input type="file" id="dirInput" webkitdirectory multiple hidden>
 </main>
 <script>
 'use strict';
@@ -105,7 +125,12 @@ const $=id=>document.getElementById(id);
 let current=null,original=false,serial=0,saveTimer=0,writing=null;
 const canPickDir=typeof window.showDirectoryPicker==='function';
 const prefKey='PLECS-spacing-auto:'+location.pathname;
-let lastFolder=null;
+const openKey='PLECS-spacing-open:'+location.pathname;
+let lastFolder=null,openStart=null;
+const order=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
+const pngName=name=>/\.png$/i.test(name);
+const isCopy=name=>/-紧凑(?:-\d+)?(?:\s*\(\d+\))?\.png$/i.test(name);
+if(!canPickDir&&!('webkitdirectory' in $('dirInput')))$('openFolder').hidden=true;
 if(!canPickDir){
   $('autoLabel').hidden=$('save').hidden=true;
   $('auto').checked=false;
@@ -208,7 +233,7 @@ function render(){
   $('topRead').textContent=top?fmt(top)+' → '+fmt(cuts[0].after)+' '+$('unit').value:'无顶部空白';
   gaps.forEach((g,i)=>$('read'+i).textContent=fmt(g.gap)+' → '+fmt(cuts[i+1].after)+' '+$('unit').value);
 }
-async function loadImage(file,handle=null){
+async function loadImage(file,handle=null,batch=null){
   if(!file)return;
   const ticket=++serial;
   // Finish a pending automatic save before replacing the active picture.
@@ -227,7 +252,8 @@ async function loadImage(file,handle=null){
     const {top,gaps}=findSpaces(ctx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);
     cv.width=cv.height=0;
     if(current)current.img.close();
-    current={img,gaps,top,meta,file,handle,folder:null,output:null,savedKey:null,busy:false};original=false;
+    current={img,gaps,top,meta,file,handle,batch,folder:null,pendingDir:null,checking:canPickDir,
+      output:null,savedKey:null,busy:false};original=false;
     const data=current;
     $('empty').hidden=true;
     $('view').hidden=$('replace').hidden=$('before').disabled=$('after').disabled=false;
@@ -244,15 +270,35 @@ async function loadImage(file,handle=null){
       row.append(check,'间隔 '+(k+1),read);box.append(row);
     });
     render();
-    if(canPickDir&&handle){
-      await folderReady;
-      const dir=lastFolder;
+    await folderReady;
+    if(current!==data||ticket!==serial)return;
+    const priorDir=openStart?.kind==='directory'?openStart:null;
+    if(handle)rememberStart(batch?.dir||handle);
+    if(canPickDir){
       try{
-        if(dir&&await dir.queryPermission({mode:'readwrite'})==='granted'&&await containsSource(dir,data)){
-          if(current!==data||data.busy||data.folder||ticket!==serial)return;
-          data.folder=dir;updateSaveUI();queueSave();
+        const dirs=[...new Set([batch?.dir,priorDir,lastFolder].filter(Boolean))];
+        for(const dir of dirs){
+          try{
+            const state=await dir.queryPermission({mode:'readwrite'});
+            const readable=state==='granted'||await dir.queryPermission({mode:'read'})==='granted';
+            if(!readable||!await containsSource(dir,data))continue;
+            if(current!==data||ticket!==serial)return;
+            data.readDir=dir;rememberStart(dir);
+            if(state==='granted'){
+              attachFolder(data,dir);
+              break;
+            }
+            if(state==='prompt'&&dir.requestPermission)data.pendingDir=dir;
+          }catch(_){/* A moved folder does not prevent opening the image. */}
         }
-      }catch(_){/* A revoked or moved directory must be selected again. */}
+      }finally{
+        data.checking=false;
+        if(current===data&&ticket===serial){
+          updateSaveUI();
+          if(data.folder)queueSave();
+          if(data.readDir)listNeighbors(data);
+        }
+      }
     }
   }catch(e){if(ticket===serial)$('msg').textContent=e.message;}
 }
@@ -302,8 +348,8 @@ async function pngFile(meta,cuts,dpi){
 }
 // A directory handle may be remembered. A write is always preceded by checking
 // the actual source entry. Choosing a same-named file elsewhere cannot redirect it.
-async function storedFolder(value){
-  if(!canPickDir||!window.indexedDB)return null;
+async function storedFolder(value,key=prefKey){
+  if(!window.indexedDB)return null;
   return new Promise((resolve,reject)=>{
     const r=indexedDB.open('plecs-spacing-folders',1);
     r.onupgradeneeded=()=>r.result.createObjectStore('locations');
@@ -314,14 +360,30 @@ async function storedFolder(value){
       try{
         const tx=db.transaction('locations',value?'readwrite':'readonly');
         const table=tx.objectStore('locations');
-        const req=value?table.put(value,prefKey):table.get(prefKey);
+        const req=value?table.put(value,key):table.get(key);
         tx.oncomplete=()=>{db.close();resolve(req.result);};
         tx.onabort=()=>{db.close();reject(tx.error);};
       }catch(e){db.close();reject(e);}
     };
   });
 }
-const folderReady=storedFolder().then(d=>{if(!lastFolder&&d)lastFolder=d;}).catch(()=>{});
+const folderReady=Promise.all([
+  storedFolder().then(d=>{if(!lastFolder&&d)lastFolder=d;}).catch(()=>{}),
+  storedFolder(undefined,openKey).then(d=>{if(!openStart&&d)openStart=d;}).catch(()=>{})
+]);
+function rememberStart(entry){
+  if(!entry||entry===openStart)return;
+  openStart=entry;
+  storedFolder(entry,openKey).catch(()=>{});
+}
+function attachFolder(data,dir){
+  data.folder=dir;data.pendingDir=null;
+  rememberStart(dir);
+  if(dir!==lastFolder){
+    lastFolder=dir;
+    storedFolder(dir).catch(()=>{});
+  }
+}
 async function equalFiles(a,b){
   if(a.size!==b.size)return false;
   const [u,v]=await Promise.all([a.arrayBuffer(),b.arrayBuffer()]);
@@ -336,11 +398,71 @@ async function containsSource(dir,data){
   if(data.handle&&!(await source.isSameEntry(data.handle)))return false;
   const originalFile=await source.getFile();
   if(originalFile.lastModified!==data.file.lastModified||originalFile.size!==data.file.size)return false;
-  // Without a handle the user must explicitly select the folder for this image.
+  // An ordinary file input has no entry handle. Check all bytes as well.
   return data.handle?true:await equalFiles(originalFile,data.file);
 }
 function exportName(data,n=1){
   return data.file.name.replace(/\.png$/i,'')+'-紧凑'+(n===1?'':'-'+n)+'.png';
+}
+// Only the current PNG is decoded. Switching among sources does not require
+// write permission. The write path still verifies the original on each save.
+function originals(items){
+  return items.filter(f=>pngName(f.name)&&!isCopy(f.name)).sort((a,b)=>order.compare(a.name,b.name));
+}
+async function folderItems(dir){
+  const items=[];
+  for await(const handle of dir.values()){
+    if(handle.kind==='file'&&pngName(handle.name))items.push({name:handle.name,handle});
+  }
+  return originals(items);
+}
+async function listNeighbors(data){
+  const dir=data.folder||data.readDir;
+  if(data.batch||!dir||typeof dir.values!=='function')return;
+  try{
+    const files=await folderItems(dir);
+    if(data!==current||data.batch)return;
+    const index=files.findIndex(item=>item.name===data.file.name);
+    if(index<0)return;
+    data.batch={files,index,dir};updateSaveUI();
+  }catch(_){/* Multi-selection remains usable without directory access. */}
+}
+async function openAt(files,index,dir=null){
+  const item=files[index];if(!item)return;
+  try{
+    const file=item.handle?await item.handle.getFile():item.file;
+    await loadImage(file,item.handle||null,(dir||files.length>1)?{files,index,dir}:null);
+  }catch(_){$('msg').textContent='无法读取图片，请检查文件是否已移动或重新选择。';}
+}
+async function chooseFiles(items){
+  const png=items.filter(item=>pngName(item.name));
+  const files=png.length===1?png:originals(png);
+  if(!files.length){$('msg').textContent='请选择 PNG 原图，多选时自动跳过“紧凑”副本。';return;}
+  await openAt(files,0);
+}
+async function navigate(delta){
+  const d=current,b=d?.batch;
+  if(!b||d.switching||!b.files[b.index+delta])return;
+  d.switching=true;updateSaveUI();
+  try{await openAt(b.files,b.index+delta,b.dir);}
+  finally{d.switching=false;if(d===current)updateSaveUI();}
+}
+$('prev').onclick=()=>navigate(-1);
+$('next').onclick=()=>navigate(1);
+function showNavigation(d){
+  const b=d?.batch,total=b?b.files.length:d?1:0;
+  $('pageIndex').textContent=(b?b.index+1:d?1:0)+' / '+total;
+  $('replace').textContent=d?'更换图片':'选择图片';
+  for(const [id,offset] of [['prev',-1],['next',1]]){
+    const entry=b?.files[b.index+offset];
+    $(id).disabled=!entry||!!d?.switching;
+    $(id).title=entry?.name||(total>1?(offset<0?'已是第一张':'已是最后一张'):'打开文件夹或多选 PNG 即可切换');
+  }
+  $('navHint').textContent=b?.dir?'文件夹「'+b.dir.name+'」 · '+total+' 张原图，已跳过“紧凑”副本。':
+    b?'已选择 '+total+' 张原图，按文件名排序。':
+    d?'点击“更换图片”多选，或直接拖入多张 PNG。':
+    openStart||lastFolder?'选图时将从上次的位置开始。也可以多选或拖入多张 PNG。':
+    '打开文件夹或多选 PNG，即可连续切换图片。';
 }
 async function destination(dir,data){
   // Reuse only the copy created during this editing session, and only while it
@@ -373,13 +495,17 @@ function validSettings(){
 }
 function updateSaveUI(){
   const d=current;
+  showNavigation(d);
   $('download').disabled=!d||!d.changed||d.busy||!validSettings();
-  $('save').disabled=$('download').disabled;
+  $('save').disabled=$('download').disabled||!!d?.checking;
+  $('otherFolder').hidden=!d?.pendingDir||d.busy;
   if(!canPickDir)return;
-  $('save').textContent=d&&d.busy?'正在保存…':d&&d.folder?'立即保存到原图文件夹':'选择原图文件夹并保存';
+  $('save').textContent=d?.busy?'正在保存…':d?.checking?'正在核对原图…':d?.folder?'立即保存到原图文件夹':
+    d?.pendingDir?'授权并保存到原图文件夹':'选择原图文件夹并保存';
   const mode=$('auto').checked;
   $('hint').textContent=d&&d.folder?
     '原图文件夹「'+d.folder.name+'」。'+(mode?'停止调整 1 秒后自动保存。':'点击按钮保存。')+'只更新本次副本。':
+    d?.pendingDir?'已打开「'+d.pendingDir.name+'」。首次保存时请允许写入副本。':
     '首次保存时请选择原图所在文件夹。'+(mode?'授权后，停止调整 1 秒即保存副本，保留原图。':'保留原图，同名副本自动编号。');
 }
 function queueSave(){
@@ -412,7 +538,7 @@ function beginSave(auto){
 async function saveToFolder(auto){
   const data=current;
   clearTimeout(saveTimer);saveTimer=0;
-  if(!data||!data.changed||data.busy||!canPickDir||!validSettings())return;
+  if(!data||!data.changed||data.busy||data.checking||!canPickDir||!validSettings())return;
   const requested=settings(data);
   data.busy=true;updateSaveUI();
   $('msg').textContent='';$('status').textContent='';
@@ -421,19 +547,25 @@ async function saveToFolder(auto){
     let dir=data.folder;
     if(!dir){
       if(auto)return;
-      const opts={mode:'readwrite'};
-      if(data.handle)opts.startIn=data.handle;
-      dir=await window.showDirectoryPicker(opts);
+      if(data.pendingDir){
+        dir=data.pendingDir;
+        if(await dir.requestPermission({mode:'readwrite'})!=='granted'){
+          $('msg').textContent='未获得写入权限，可直接下载 PNG 副本。';return;
+        }
+      }else{
+        const opts={mode:'readwrite'};
+        if(data.handle||openStart||lastFolder)opts.startIn=data.handle||openStart||lastFolder;
+        dir=await window.showDirectoryPicker(opts);
+      }
     }
     if(current!==data)return;
     if(!await containsSource(dir,data)){
-      data.folder=null;
+      data.folder=null;data.pendingDir=null;
       throw Error('该文件夹内没有这张原图，或原图已更改。请重新选择原图所在文件夹。');
     }
     if(current!==data)return;
     if(!data.folder){
-      data.folder=dir;lastFolder=dir;
-      storedFolder(dir).catch(()=>{});
+      attachFolder(data,dir);listNeighbors(data);
     }
     const blob=await pngFile(data.meta,requested.cuts,requested.dpi);
     const write=async()=>{
@@ -463,6 +595,11 @@ async function saveToFolder(auto){
   }
 }
 $('save').onclick=()=>beginSave(false);
+$('otherFolder').onclick=()=>{
+  if(!current||current.busy)return;
+  current.pendingDir=null;updateSaveUI();
+  if(!$('save').disabled)beginSave(false);
+};
 $('auto').onchange=()=>{
   try{localStorage.setItem(prefKey,$('auto').checked?'on':'off');}catch(_){}
   updateSaveUI();queueSave();
@@ -480,16 +617,60 @@ $('download').onclick=async()=>{
 };
 $('before').onclick=()=>{original=true;render();};
 $('after').onclick=()=>{original=false;render();};
+async function pickAtLastLocation(picker,options){
+  const start=openStart||lastFolder;
+  if(start){
+    try{return await picker({...options,startIn:start});}
+    catch(e){if(!['NotFoundError','TypeError','InvalidStateError'].includes(e.name))throw e;}
+  }
+  return picker({...options,id:'plecs-spacing-open'});
+}
 $('choose').onclick=$('replace').onclick=async()=>{
-  if(canPickDir&&typeof window.showOpenFilePicker==='function'){
+  if(typeof window.showOpenFilePicker==='function'){
     try{
-      const [handle]=await window.showOpenFilePicker({types:[{description:'PLECS PNG',accept:{'image/png':['.png']}}]});
-      return await loadImage(await handle.getFile(),handle);
+      const handles=await pickAtLastLocation(opts=>window.showOpenFilePicker(opts),
+        {multiple:true,types:[{description:'PLECS PNG',accept:{'image/png':['.png']}}]});
+      return await chooseFiles(handles.map(handle=>({name:handle.name,handle})));
     }catch(e){if(e.name==='AbortError')return;}
   }
   $('file').click();
 };
-$('file').onchange=()=>{loadImage($('file').files[0]);$('file').value='';};
+$('openFolder').onclick=async()=>{
+  if(!canPickDir){$('dirInput').click();return;}
+  try{
+    const dir=await pickAtLastLocation(opts=>window.showDirectoryPicker(opts),{mode:'read'});
+    const files=await folderItems(dir);
+    if(!files.length){$('msg').textContent='该文件夹没有可用的 PNG 原图。';return;}
+    const i=files.findIndex(f=>f.name===current?.file.name);
+    if(i>=0&&await containsSource(dir,current)){
+      const d=current;
+      d.batch={files,index:i,dir};d.readDir=dir;
+      rememberStart(dir);$('msg').textContent='';
+      if(!d.folder){
+        const permission=await dir.queryPermission({mode:'readwrite'});
+        if(d!==current)return;
+        if(permission==='granted'){attachFolder(d,dir);queueSave();}
+        else if(permission==='prompt')d.pendingDir=dir;
+      }
+      updateSaveUI();return;
+    }
+    await openAt(files,0,dir);
+  }catch(e){
+    if(e.name!=='AbortError')$('msg').textContent='无法读取这个文件夹。可用“选择图片”多选，或直接拖入多张 PNG。';
+  }
+};
+$('file').onchange=()=>{
+  const entries=Array.from($('file').files,file=>({name:file.name,file}));
+  $('file').value='';
+  if(entries.length)chooseFiles(entries);
+};
+$('dirInput').onchange=()=>{
+  const files=originals(Array.from($('dirInput').files).filter(file=>
+    !file.webkitRelativePath||file.webkitRelativePath.split('/').length===2).map(file=>({name:file.name,file})));
+  $('dirInput').value='';
+  if(files.length)openAt(files,0);
+  else $('msg').textContent='该文件夹没有可用的 PNG 原图。';
+};
 const fields=[['size','slider'],['topSize','topSlider']];
 for(const [id,slider] of fields){
   $(id).oninput=()=>{$(slider).value=$(id).value;edit();};
@@ -517,18 +698,22 @@ $('unit').onchange=()=>{
   setSliderLimits();edit();
 };
 updateSaveUI();
+folderReady.then(()=>{if(!current)updateSaveUI();});
 window.ondragover=e=>{e.preventDefault();$('board').classList.add('drag');};
 window.ondragleave=e=>{if(!e.relatedTarget)$('board').classList.remove('drag');};
 window.ondrop=async e=>{
   e.preventDefault();$('board').classList.remove('drag');
-  const item=e.dataTransfer.items[0],file=e.dataTransfer.files[0];
-  if(canPickDir&&item&&item.getAsFileSystemHandle){
-    try{
-      const handle=await item.getAsFileSystemHandle();
-      if(handle&&handle.kind==='file')return await loadImage(await handle.getFile(),handle);
-    }catch(_){}
-  }
-  await loadImage(file);
+  const refs=Array.from(e.dataTransfer.files,(file,i)=>{
+    const item=e.dataTransfer.items?.[i],fallback={name:file.name,file};
+    if(item?.getAsFileSystemHandle){
+      try{
+        return item.getAsFileSystemHandle().then(handle=>
+          handle?.kind==='file'?{name:handle.name,handle}:fallback).catch(()=>fallback);
+      }catch(_){}
+    }
+    return fallback;
+  });
+  if(refs.length)await chooseFiles(await Promise.all(refs));
 };
 </script>
 </html>
