@@ -139,7 +139,7 @@ input[type=checkbox]{margin:0;width:16px;height:16px;accent-color:var(--accent)}
 </div>
 <canvas id="preview" role="img" aria-label="示波器波形预览" hidden></canvas>
 </div>
-<div class="summary"><div id="dimensions">适用于白底黑框的示波器截图</div></div>
+<div class="summary"><div id="dimensions">支持白底黑框和棕色菜单的示波器截图</div></div>
 </section>
 <aside>
 <div class="settings"><h2>裁剪边界</h2><button id="reset" class="quiet" disabled>恢复自动识别</button></div>
@@ -152,7 +152,7 @@ input[type=checkbox]{margin:0;width:16px;height:16px;accent-color:var(--accent)}
 <option value="join">保留两幅波形，移除中间缩放栏</option>
 <option value="main">只保留主波形</option>
 </select>
-<p id="help">默认保留黑框内的全部内容，左侧不裁剪。</p>
+<p id="help">默认保留波形框内的全部内容，左侧不裁剪。</p>
 <div id="frameControls">
 <label><input id="uniform" type="checkbox" checked>统一黑色外框<span id="frameWidth"></span></label>
 <p id="frameInfo">按主波形右边框的宽度统一四边，自动补齐顶线。</p>
@@ -210,6 +210,57 @@ function inspect(bytes){
   return meta;
 }
 
+// Sample a persistent dark rail at the left edge. A coloured rail is only
+// accepted when matching horizontal lines and the far rail form a rectangle.
+function railColor(px,w,h){
+  const from=Math.floor(.15*h),to=Math.ceil(.85*h);
+  for(let x=0;x<Math.min(32,Math.max(4,Math.ceil(.018*w)));x++){
+    const counts=new Map();
+    for(let y=from;y<to;y++){
+      const k=4*(y*w+x),r=px[k],g=px[k+1],b=px[k+2];
+      if(px[k+3]<196||Math.max(r,g,b)>132||Math.max(r,g,b)-Math.min(r,g,b)>85)continue;
+      const key=r*65536+g*256+b,n=(counts.get(key)||0)+1;
+      if(n>=(to-from)*.68)return Math.max(r,g,b)-Math.min(r,g,b)>24?[r,g,b]:null;
+      counts.set(key,n);
+    }
+  }
+  return null;
+}
+function matchesInk(p,k,ink){
+  return !!ink&&p[k+3]>195&&Math.abs(p[k]-ink[0])<=8&&
+    Math.abs(p[k+1]-ink[1])<=8&&Math.abs(p[k+2]-ink[2])<=8;
+}
+// Filled zoom bars have no dark horizontal rules. Look for a flat, muted
+// background with solid edges and contrasting labels/buttons in the middle.
+function filledZoom(px,w,h,frame){
+  const right=w-frame.right,fh=h-frame.top-frame.bottom;
+  const lo=frame.top+Math.floor(.075*fh),hi=frame.top+Math.floor(.65*fh);
+  const pad=Math.max(3,Math.floor(.012*right)),step=Math.max(1,Math.floor(right/440));
+  const min=Math.max(5,Math.ceil(.012*h)),max=Math.floor(.066*h);
+  const coverage=(y,ink)=>{
+    let total=0,same=0;
+    for(let x=pad;x<right-pad;x+=step){
+      if(matchesInk(px,4*(y*w+x),ink))same++;
+      total++;
+    }
+    return same/total;
+  };
+  for(let a=lo;a<hi;a++){
+    const k=4*(a*w+Math.floor(right*.5));
+    const ink=[px[k],px[k+1],px[k+2]];
+    const high=Math.max(...ink),low=Math.min(...ink);
+    if(low<40||high>220||high-low>80||coverage(a,ink)<.91||coverage(a-1,ink)>.22)continue;
+    let b=a+1,marked=0;
+    while(b<hi&&b-a<=max){
+      const ratio=coverage(b,ink);
+      if(ratio<.30)break;
+      if(ratio<.89)marked++;
+      b++;
+    }
+    if(b-a>=min&&b-a<=max&&marked>=(b-a)*.3&&coverage(b-1,ink)>.91&&coverage(b,ink)<.22)return {a,b};
+  }
+  return null;
+}
 // Detect the outer frame from continuous horizontal lines and the two
 // vertical edges they share. Keep the outermost frame pixels.
 function detectFrame(rgba,w,h){
@@ -217,13 +268,14 @@ function detectFrame(rgba,w,h){
   if(w<90||h<60)return blank;
   const dark=new Uint32Array(h),paint=new Uint32Array(h);
   const lines=[];
-  const isBlack=k=>rgba[k+3]>195&&rgba[k]<61&&rgba[k+1]<61&&rgba[k+2]<61;
+  const ink=railColor(rgba,w,h);
+  const isFrame=k=>(rgba[k+3]>195&&rgba[k]<61&&rgba[k+1]<61&&rgba[k+2]<61)||matchesInk(rgba,k,ink);
   const maxStart=Math.max(4,Math.round(w*.018));
   for(let y=0;y<h;y++){
     let first=-1,end=-1,b=0,n=0,terminated=false;
     for(let x=0,k=4*y*w;x<w;x++,k+=4){
       if(rgba[k+3]>24&&(rgba[k]<231||rgba[k+1]<231||rgba[k+2]<231))n++;
-      if(isBlack(k)){
+      if(isFrame(k)){
         b++;
         if(!terminated){
           if(first===-1)first=x;
@@ -249,8 +301,8 @@ function detectFrame(rgba,w,h){
       const search=Math.max(2,Math.round(w*.0025));
       for(let y=top.y;y<bottom.end;y++){
         const offset=4*y*w;
-        for(let i=0;i<search;i++)if(isBlack(offset+4*(x-1-i))){right++;break;}
-        for(let i=top.left;i<top.left+search;i++)if(isBlack(offset+4*i)){left++;break;}
+        for(let i=0;i<search;i++)if(isFrame(offset+4*(x-1-i))){right++;break;}
+        for(let i=top.left;i<top.left+search;i++)if(isFrame(offset+4*i)){left++;break;}
       }
       if(right<height*.62||left<height*.62)continue;
       const score=2*height/h+x/w+(left+right)/(2*height)+.02*Math.min(5,bottom.end-bottom.y);
@@ -259,6 +311,7 @@ function detectFrame(rgba,w,h){
     }
   }
   if(!frame)return blank;
+  frame.ink=ink;
   // The zoom controls sit between two horizontal rules. The overview's
   // selection box may tint a large part of its lower rule blue.
   const x=w-frame.right,fh=h-frame.bottom-frame.top;
@@ -284,6 +337,7 @@ function detectFrame(rgba,w,h){
     const score=light/n+ink/n-Math.abs(n/h-.026)*10;
     if(score>rank){rank=score;frame.zoom={a,b};}
   }
+  if(!frame.zoom)frame.zoom=filledZoom(rgba,w,h,frame);
   return frame;
 }
 // Measure the main plot even when the overview uses a different line weight.
@@ -291,7 +345,9 @@ function detectFrame(rgba,w,h){
 function measureOutline(px,w,h,frame){
   if(w<90||h<45)return null;
   const at=(x,y)=>4*(y*w+x);
+  const ink=frame.found?frame.ink:railColor(px,w,h);
   const gray=(k,limit=191)=>{
+    if(matchesInk(px,k,ink))return true;
     const high=Math.max(px[k],px[k+1],px[k+2]);
     return px[k+3]>175&&high<=limit&&high-Math.min(px[k],px[k+1],px[k+2])<=24;
   };
@@ -330,7 +386,7 @@ function measureOutline(px,w,h,frame){
       const x=right?x1-1-j:x0+j,shade=[];
       for(let y=from+inset;y<to-inset;y++){
         const k=at(x,y);
-        if(gray(k))shade.push((px[k]+px[k+1]+px[k+2])/3);
+        if(gray(k))shade.push(matchesInk(px,k,ink)?0:(px[k]+px[k+1]+px[k+2])/3);
       }
       if(!shade.length||shade.length<(to-from-2*inset)*(j ? .42 : .68))break;
       shade.sort((a,b)=>a-b);
@@ -772,7 +828,7 @@ function render(){
     $('plus-'+id).disabled=off||edges[id]>=Number($(id).max);
   }
   $('detect').className=rect&&(manual||frame.found||d.outline)?'good':'warn';
-  $('detect').textContent=!rect?'请检查裁剪值，至少保留 1 像素':manual?'已手动调整边界':frame.found?'已识别波形边框':d.outline?'已识别裁剪后的波形':'未识别到完整黑框，请手动设置';
+  $('detect').textContent=!rect?'请检查裁剪值，至少保留 1 像素':manual?'已手动调整边界':frame.found?'已识别波形边框':d.outline?'已识别裁剪后的波形':'未识别到完整边框，请手动设置';
   $('frameWidth').textContent=rect?.outline?rect.outline.n+' px':'';
   $('frameInfo').textContent=!d.outline?'未识别到稳定的右边框，保留原线条。':
     !$('uniform').checked?'保留原始边框与线宽。':
